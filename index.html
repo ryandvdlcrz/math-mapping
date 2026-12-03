@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solution Mapping: Clash Math Attack</title>
+  
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Luckiest+Guy&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  
+  <!-- Tone.js Audio Engine -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  
+  <!-- External Stylesheet -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="coc-theme">
+
+  <!-- Header Resource Bar -->
+  <header class="coc-header">
+    <div class="header-brand">
+      <i class="fa-solid fa-shield-halved brand-icon"></i>
+      <span>CLASH MATH ATTACK</span>
+    </div>
+    
+    <div class="resource-bar">
+      <div class="resource-item gold">
+        <i class="fa-solid fa-coins"></i>
+        <span id="gold-count">0</span>
+      </div>
+      <div class="resource-item elixir">
+        <i class="fa-solid fa-flask"></i>
+        <span id="elixir-count">0</span>
+      </div>
+      <div class="resource-item gems">
+        <i class="fa-solid fa-gem"></i>
+        <span id="gem-count">0</span>
+      </div>
+      <div class="resource-item stars">
+        <i class="fa-solid fa-star"></i>
+        <span id="star-count">0</span>/80
+      </div>
+    </div>
+  </header>
+
+  <main class="game-viewport">
+
+    <!-- Home Navigation Tabs (Hidden during Battle) -->
+    <nav class="home-tabs" id="home-tabs">
+      <button class="coc-tab-btn active" id="tab-campaign" onclick="switchHomeTab('campaign')">
+        <i class="fa-solid fa-map-location-dot"></i> ATTACK CAMPAIGN
+      </button>
+      <button class="coc-tab-btn" id="tab-village" onclick="switchHomeTab('village')">
+        <i class="fa-solid fa-chess-rook"></i> MY VILLAGE & SPELLS
+        <span class="tab-pill-badge" id="village-spell-badge">2 Spells</span>
+      </button>
+    </nav>
+    
+    <!-- Village Campaign Map View -->
+    <section class="village-map" id="map-section">
+      <h2 class="section-title"><i class="fa-solid fa-map-location-dot"></i> ENEMY BASE CAMPAIGN</h2>
+      <div class="bases-grid">
+        
+        <div class="base-card unlocked" id="base-card-0" onclick="selectMission('Easy', 0)">
+          <div class="base-badge" id="base-stars-0">☆☆☆</div>
+          <div class="base-icon-wrap">💣</div>
+          <h3>Cannon Outpost</h3>
+          <p class="mission-tag">Easy Mission (Items 1–5)</p>
+          <button class="coc-btn coc-btn-attack" id="btn-base-0">ATTACK BASE</button>
+        </div>
+
+        <div class="base-card locked" id="base-card-1" onclick="selectMission('Average', 1)">
+          <div class="base-badge" id="base-stars-1">☆☆☆</div>
+          <div class="base-icon-wrap">🏹</div>
+          <h3>Archer Citadel</h3>
+          <p class="mission-tag">Average Mission (Items 6–10)</p>
+          <button class="coc-btn coc-btn-locked" id="btn-base-1"><i class="fa-solid fa-lock"></i> LOCKED</button>
+        </div>
+
+        <div class="base-card locked" id="base-card-2" onclick="selectMission('Hard', 2)">
+          <div class="base-badge" id="base-stars-2">☆☆☆</div>
+          <div class="base-icon-wrap">🔮</div>
+          <h3>Wizard Spire</h3>
+          <p class="mission-tag">Hard Mission (Items 11–15)</p>
+          <button class="coc-btn coc-btn-locked" id="btn-base-2"><i class="fa-solid fa-lock"></i> LOCKED</button>
+        </div>
+
+        <div class="base-card boss locked" id="base-card-3" onclick="selectMission('Bonus', 3)">
+          <div class="base-badge" id="base-stars-3">☆☆☆</div>
+          <div class="base-icon-wrap">🏰</div>
+          <h3>Town Hall Boss</h3>
+          <p class="mission-tag">Bonus Mission (Items 16–20)</p>
+          <button class="coc-btn coc-btn-locked" id="btn-base-3"><i class="fa-solid fa-lock"></i> LOCKED</button>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Home Village & Spell Factory View -->
+    <section class="home-village hidden" id="village-section">
+      <div class="village-banner-card">
+        <div class="village-banner-info">
+          <h2 class="section-title village-title"><i class="fa-solid fa-chess-rook"></i> MY CLASH VILLAGE</h2>
+          <p class="village-bonuses-text" id="village-bonuses-text">
+            Town Hall Lv.1 • +0% Gold Boost • +0 Gold / +0 Elixir per raid
+          </p>
+        </div>
+        <button class="coc-btn coc-btn-attack" onclick="switchHomeTab('campaign')">
+          <i class="fa-solid fa-crosshairs"></i> GO TO BATTLE
+        </button>
+      </div>
+
+      <h3 class="subsection-title"><i class="fa-solid fa-hammer"></i> UPGRADE BUILDINGS (Spend Gold 🪙)</h3>
+      <div class="village-grid" id="village-buildings-grid">
+        <!-- Rendered dynamically in app.js -->
+      </div>
+
+      <h3 class="subsection-title"><i class="fa-solid fa-wand-sparkles"></i> SPELL FACTORY (Brew with Elixir 🧪)</h3>
+      <div class="spell-shop-grid" id="spell-shop-grid">
+        <!-- Rendered dynamically in app.js -->
+      </div>
+    </section>
+
+    <!-- Battle Canvas View (Single Question View) -->
+    <section class="battle-stage hidden" id="battle-section">
+      <div class="battle-controls">
+        <button class="coc-btn coc-btn-secondary" onclick="returnToMap()">
+          <i class="fa-solid fa-arrow-left"></i> BASE MAP
+        </button>
+        <div class="battle-hud-center">
+          <span class="battle-title" id="question-tracker">Question 1 of 5</span>
+          <span class="combo-badge hidden" id="combo-badge">🔥 2x COMBO!</span>
+        </div>
+        <div class="squad-lives-pill" title="Remaining Troops">
+          <i class="fa-solid fa-shield-heart"></i>
+          <span id="troops-left-label">3/3</span>
+        </div>
+      </div>
+
+      <!-- Live Clash Battlefield Arena -->
+      <div class="battle-arena" id="battle-arena">
+        <div class="arena-sky"></div>
+        <div class="arena-clouds"></div>
+        <div class="arena-status-banner" id="arena-status-banner">SCOUTING ENEMY BASE...</div>
+
+        <!-- Scout Balloon (Step 1 FX) -->
+        <div class="scout-balloon hidden" id="scout-balloon">
+          <svg viewBox="0 0 64 72" width="54" height="60" aria-hidden="true">
+            <ellipse cx="32" cy="24" rx="22" ry="20" fill="#e74c3c" stroke="#2c1608" stroke-width="3"/>
+            <path d="M18 10 Q32 4 46 10" stroke="#f1c40f" stroke-width="4" fill="none"/>
+            <ellipse cx="32" cy="24" rx="10" ry="20" fill="#c0392b" opacity="0.5"/>
+            <line x1="22" y1="42" x2="26" y2="54" stroke="#f5cba7" stroke-width="2"/>
+            <line x1="42" y1="42" x2="38" y2="54" stroke="#f5cba7" stroke-width="2"/>
+            <rect x="23" y="53" width="18" height="12" rx="3" fill="#8e5a2b" stroke="#2c1608" stroke-width="2"/>
+          </svg>
+          <div class="scout-beam"></div>
+        </div>
+
+        <!-- Attack Route Arrows (Step 2 FX) -->
+        <div class="attack-route hidden" id="attack-route">
+          <span class="route-arrow">➤</span>
+          <span class="route-arrow">➤</span>
+          <span class="route-arrow">➤</span>
+          <span class="route-arrow">🎯</span>
+        </div>
+
+        <div class="arena-ground">
+          <!-- Left: Player Troop Squad -->
+          <div class="troop-squad" id="troop-squad">
+            <div class="troop-unit" id="troop-0" data-name="Barbarian">
+              <svg class="troop-svg" viewBox="0 0 64 64" width="58" height="58" aria-hidden="true">
+                <!-- Barbarian -->
+                <ellipse cx="32" cy="56" rx="15" ry="4" fill="rgba(0,0,0,0.35)"/>
+                <rect x="22" y="34" width="20" height="20" rx="5" fill="#d35400" stroke="#1a1a1a" stroke-width="2.5"/>
+                <rect x="22" y="42" width="20" height="5" fill="#7f8c8d"/>
+                <circle cx="32" cy="24" r="12" fill="#fad7a0" stroke="#1a1a1a" stroke-width="2.5"/>
+                <!-- Blonde Hair & Mustache -->
+                <path d="M20 20 Q24 8 32 10 Q40 8 44 20 L40 16 L32 13 L24 16 Z" fill="#f1c40f" stroke="#1a1a1a" stroke-width="2"/>
+                <path d="M24 28 Q32 25 40 28 Q37 33 32 30 Q27 33 24 28 Z" fill="#f1c40f" stroke="#1a1a1a" stroke-width="1.5"/>
+                <circle cx="28" cy="22" r="2" fill="#1a1a1a"/>
+                <circle cx="36" cy="22" r="2" fill="#1a1a1a"/>
+                <!-- Sword -->
+                <path d="M45 38 L58 20 L61 23 L48 41 Z" fill="#ecf0f1" stroke="#1a1a1a" stroke-width="2"/>
+                <rect x="43" y="37" width="8" height="3" transform="rotate(-40 47 38)" fill="#f1c40f" stroke="#1a1a1a" stroke-width="1.5"/>
+              </svg>
+              <span class="troop-label">Barbarian</span>
+            </div>
+
+            <div class="troop-unit" id="troop-1" data-name="Archer">
+              <svg class="troop-svg" viewBox="0 0 64 64" width="58" height="58" aria-hidden="true">
+                <!-- Archer -->
+                <ellipse cx="32" cy="56" rx="15" ry="4" fill="rgba(0,0,0,0.35)"/>
+                <path d="M20 53 L24 33 L40 33 L44 53 Z" fill="#27ae60" stroke="#1a1a1a" stroke-width="2.5"/>
+                <circle cx="32" cy="24" r="11" fill="#fad7a0" stroke="#1a1a1a" stroke-width="2.5"/>
+                <!-- Pink Hair & Hood -->
+                <path d="M20 24 Q20 10 32 10 Q44 10 44 24 Q40 16 32 16 Q24 16 20 24 Z" fill="#ff6b9d" stroke="#1a1a1a" stroke-width="2"/>
+                <path d="M19 25 Q22 10 32 12 Q42 10 45 25" fill="none" stroke="#2ecc71" stroke-width="4" stroke-linecap="round"/>
+                <circle cx="28" cy="24" r="2" fill="#1a1a1a"/>
+                <circle cx="36" cy="24" r="2" fill="#1a1a1a"/>
+                <!-- Bow -->
+                <path d="M44 18 Q54 32 44 46" fill="none" stroke="#a0522d" stroke-width="3.5" stroke-linecap="round"/>
+                <line x1="44" y1="18" x2="44" y2="46" stroke="#ecf0f1" stroke-width="1.5"/>
+              </svg>
+              <span class="troop-label">Archer</span>
+            </div>
+
+            <div class="troop-unit" id="troop-2" data-name="Wizard">
+              <svg class="troop-svg" viewBox="0 0 64 64" width="58" height="58" aria-hidden="true">
+                <!-- Wizard -->
+                <ellipse cx="32" cy="56" rx="15" ry="4" fill="rgba(0,0,0,0.35)"/>
+                <path d="M19 54 L24 32 L40 32 L45 54 Z" fill="#2980b9" stroke="#1a1a1a" stroke-width="2.5"/>
+                <circle cx="32" cy="25" r="11" fill="#fad7a0" stroke="#1a1a1a" stroke-width="2.5"/>
+                <!-- Hood -->
+                <path d="M19 28 Q21 10 32 10 Q43 10 45 28 L41 21 L32 19 L23 21 Z" fill="#3498db" stroke="#1a1a1a" stroke-width="2.5"/>
+                <!-- Glowing Eyes & Goatee -->
+                <circle cx="28" cy="24" r="2" fill="#00cec9"/>
+                <circle cx="36" cy="24" r="2" fill="#00cec9"/>
+                <path d="M29 31 L32 36 L35 31 Z" fill="#2c3e50"/>
+                <!-- Fireball hand -->
+                <circle cx="49" cy="34" r="6" fill="#f39c12" stroke="#e74c3c" stroke-width="2"/>
+                <circle cx="49" cy="34" r="3" fill="#fff"/>
+              </svg>
+              <span class="troop-label">Wizard</span>
+            </div>
+          </div>
+
+          <!-- Center: Projectile & FX Layer -->
+          <div class="arena-fx-layer" id="arena-fx-layer"></div>
+
+          <!-- Right: Enemy Defense Building -->
+          <div class="enemy-defense-wrap" id="enemy-defense-wrap">
+            <div class="enemy-destruction-badge" id="enemy-destruction-badge">0% DESTROYED</div>
+            <div class="enemy-building" id="enemy-building">
+              <!-- Populated dynamically per base in app.js -->
+            </div>
+            <div class="tower-hp-tracker arena-hp">
+              <div class="hp-bar-container">
+                <div class="hp-bar-fill" id="enemy-hp-fill" style="width: 100%;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Single Question Target Card -->
+      <div class="target-defense-card" id="target-card">
+        <div class="defense-info">
+          <span id="item-number" class="coc-tag">Item 1</span>
+          <span id="item-difficulty" class="coc-tag difficulty">Easy Mission</span>
+        </div>
+        <p id="problem-text" class="problem-statement">Loading battle mission...</p>
+      </div>
+
+      <!-- Battle Spell Bar -->
+      <div class="battle-spell-bar" id="battle-spell-bar">
+        <span class="spell-bar-label"><i class="fa-solid fa-wand-magic-sparkles"></i> SPELLS:</span>
+        <button class="spell-cast-btn freeze" id="cast-freeze-btn" onclick="castBattleSpell('freeze')">
+          ❄️ Freeze <span class="spell-qty" id="battle-qty-freeze">0</span>
+        </button>
+        <button class="spell-cast-btn rage" id="cast-rage-btn" onclick="castBattleSpell('rage')">
+          ⚡ Rage 2x <span class="spell-qty" id="battle-qty-rage">0</span>
+        </button>
+        <button class="spell-cast-btn hint" id="cast-hint-btn" onclick="castBattleSpell('hint')">
+          🧪 50/50 Hint <span class="spell-qty" id="battle-qty-hint">0</span>
+        </button>
+      </div>
+
+      <!-- Sequential Polya Steps Container (Revealed 1 step at a time) -->
+      <div id="polya-steps-container" class="steps-stack">
+        <!-- Rendered dynamically via app.js -->
+      </div>
+
+      <div class="stage-footer">
+        <button class="coc-btn coc-btn-success hidden" id="next-btn" onclick="nextProblem()">
+          NEXT QUESTION <i class="fa-solid fa-forward"></i>
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Clash Toast Banner -->
+  <div class="coc-toast hidden" id="coc-toast"></div>
+
+  <!-- Battle Result Modal (Victory / Defeat) -->
+  <div class="coc-modal-backdrop hidden" id="result-modal">
+    <div class="coc-modal-card" id="result-modal-card">
+      <div class="modal-ribbon" id="modal-ribbon">VICTORY!</div>
+      <div class="modal-stars" id="modal-stars">
+        <span class="star-slot">⭐</span>
+        <span class="star-slot">⭐</span>
+        <span class="star-slot">⭐</span>
+      </div>
+      <h3 class="modal-subtitle" id="modal-subtitle">Base Destroyed!</h3>
+      <p class="modal-message" id="modal-message"></p>
+      <div class="modal-loot-grid" id="modal-loot-grid">
+        <div class="modal-loot-pill gold"><i class="fa-solid fa-coins"></i> <span id="modal-gold">+0</span></div>
+        <div class="modal-loot-pill elixir"><i class="fa-solid fa-flask"></i> <span id="modal-elixir">+0</span></div>
+        <div class="modal-loot-pill gems"><i class="fa-solid fa-gem"></i> <span id="modal-gems">+0</span></div>
+      </div>
+      <div class="modal-actions" id="modal-actions">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- External Script Dependencies -->
+  <script src="questions.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
