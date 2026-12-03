@@ -25,42 +25,146 @@
       <i class="fa-solid fa-shield-halved brand-icon"></i>
       <span>CLASH MATH ATTACK</span>
     </div>
-    
-    <div class="resource-bar">
-      <div class="resource-item gold">
-        <i class="fa-solid fa-coins"></i>
-        <span id="gold-count">0</span>
+
+    <div class="header-right">
+      <div class="resource-bar hidden" id="student-resource-bar">
+        <div class="resource-item gold">
+          <i class="fa-solid fa-coins"></i>
+          <span id="gold-count">0</span>
+        </div>
+        <div class="resource-item elixir">
+          <i class="fa-solid fa-flask"></i>
+          <span id="elixir-count">0</span>
+        </div>
+        <div class="resource-item gems">
+          <i class="fa-solid fa-gem"></i>
+          <span id="gem-count">0</span>
+        </div>
+        <div class="resource-item stars">
+          <i class="fa-solid fa-star"></i>
+          <span id="star-count">0</span>/80
+        </div>
       </div>
-      <div class="resource-item elixir">
-        <i class="fa-solid fa-flask"></i>
-        <span id="elixir-count">0</span>
-      </div>
-      <div class="resource-item gems">
-        <i class="fa-solid fa-gem"></i>
-        <span id="gem-count">0</span>
-      </div>
-      <div class="resource-item stars">
-        <i class="fa-solid fa-star"></i>
-        <span id="star-count">0</span>/80
+
+      <div class="user-session-bar hidden" id="user-session-bar">
+        <div class="user-chip" id="user-chip">
+          <span class="user-role-badge" id="header-role-badge">STUDENT</span>
+          <span class="user-name-label" id="header-user-name">Warrior</span>
+        </div>
+        <button type="button" class="coc-btn coc-btn-logout" id="logout-btn" onclick="handleLogout()">
+          <i class="fa-solid fa-right-from-bracket"></i> LOGOUT
+        </button>
       </div>
     </div>
   </header>
 
-  <main class="game-viewport">
+  <main class="game-viewport" id="game-viewport">
 
-    <!-- Home Navigation Tabs (Hidden during Battle) -->
-    <nav class="home-tabs" id="home-tabs">
+    <!-- Auth Loading State -->
+    <section class="auth-loading-card" id="auth-loading">
+      <div class="spinner-ring"></div>
+      <p>Connecting to Clash Math Kingdom...</p>
+    </section>
+
+    <!-- Student Login & Sign Up Screen -->
+    <section class="auth-stage hidden" id="auth-section">
+      <div class="auth-card">
+        <div class="auth-hero">
+          <div class="auth-emblem">⚔️🛡️</div>
+          <h1 class="auth-title">CLASH MATH ATTACK</h1>
+          <p class="auth-subtitle">Polya's 4-Step Problem Solving Adventure</p>
+        </div>
+
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab-btn active" id="auth-tab-login" onclick="switchAuthTab('login')">
+            <i class="fa-solid fa-right-to-bracket"></i> LOG IN
+          </button>
+          <button type="button" class="auth-tab-btn" id="auth-tab-signup" onclick="switchAuthTab('signup')">
+            <i class="fa-solid fa-user-plus"></i> SIGN UP
+          </button>
+        </div>
+
+        <div class="auth-error-banner hidden" id="auth-error-banner"></div>
+
+        <!-- Login Form -->
+        <form class="auth-form" id="login-form">
+          <div class="form-group">
+            <label for="login-identifier">Username or Email</label>
+            <input type="text" id="login-identifier" placeholder="e.g. juan12 or juan@school.edu" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <div class="password-wrap">
+              <input type="password" id="login-password" placeholder="Enter your password" autocomplete="current-password" required />
+              <button type="button" class="toggle-pw-btn" data-target="login-password" aria-label="Toggle password visibility">
+                <i class="fa-solid fa-eye"></i>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="coc-btn coc-btn-attack auth-submit-btn" id="login-submit-btn">
+            <i class="fa-solid fa-swords"></i> LOG IN &amp; ENTER BATTLE
+          </button>
+        </form>
+
+        <!-- Student Sign Up Form -->
+        <form class="auth-form hidden" id="signup-form">
+          <div class="form-group">
+            <label for="signup-name">Full Name</label>
+            <input type="text" id="signup-name" placeholder="e.g. Juan Dela Cruz" required />
+          </div>
+
+          <div class="form-group" id="signup-section-group">
+            <label for="signup-section">Class / Section <span class="label-opt">(Optional)</span></label>
+            <input type="text" id="signup-section" placeholder="e.g. Grade 6 - Newton" />
+          </div>
+
+          <div class="form-group">
+            <label for="signup-identifier">Username or Email</label>
+            <input type="text" id="signup-identifier" placeholder="e.g. juan12 or juan@school.edu" autocomplete="username" required />
+            <small class="form-hint">You can enter a short username (letters/numbers) or an email address.</small>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="signup-password">Password</label>
+              <div class="password-wrap">
+                <input type="password" id="signup-password" placeholder="Min. 6 characters" minlength="6" autocomplete="new-password" required />
+                <button type="button" class="toggle-pw-btn" data-target="signup-password" aria-label="Toggle password visibility">
+                  <i class="fa-solid fa-eye"></i>
+                </button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="signup-confirm">Confirm Password</label>
+              <div class="password-wrap">
+                <input type="password" id="signup-confirm" placeholder="Re-enter password" minlength="6" autocomplete="new-password" required />
+                <button type="button" class="toggle-pw-btn" data-target="signup-confirm" aria-label="Toggle password visibility">
+                  <i class="fa-solid fa-eye"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="coc-btn coc-btn-success auth-submit-btn" id="signup-submit-btn">
+            <i class="fa-solid fa-user-plus"></i> CREATE ACCOUNT
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Home Navigation Tabs (Hidden during Battle or Logged Out) -->
+    <nav class="home-tabs hidden" id="home-tabs">
       <button class="coc-tab-btn active" id="tab-campaign" onclick="switchHomeTab('campaign')">
         <i class="fa-solid fa-map-location-dot"></i> ATTACK CAMPAIGN
       </button>
       <button class="coc-tab-btn" id="tab-village" onclick="switchHomeTab('village')">
-        <i class="fa-solid fa-chess-rook"></i> MY VILLAGE & SPELLS
+        <i class="fa-solid fa-chess-rook"></i> MY VILLAGE &amp; SPELLS
         <span class="tab-pill-badge" id="village-spell-badge">2 Spells</span>
       </button>
     </nav>
     
     <!-- Village Campaign Map View -->
-    <section class="village-map" id="map-section">
+    <section class="village-map hidden" id="map-section">
       <h2 class="section-title"><i class="fa-solid fa-map-location-dot"></i> ENEMY BASE CAMPAIGN</h2>
       <div class="bases-grid">
         

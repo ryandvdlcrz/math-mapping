@@ -1,13 +1,43 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
-    match /players/{uid} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null && request.auth.uid == uid;
+    function isSignedIn() {
+      return request.auth != null;
     }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(db)/documents/admins/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(db)/documents/players/$(request.auth.uid)) &&
+          get(/databases/$(db)/documents/players/$(request.auth.uid)).data.role == 'admin'
+        )
+      );
+    }
+
+    // Only Firebase Console / Admin SDK can add or modify admin records
+    match /admins/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /players/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'student';
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (request.auth.uid == uid && request.resource.data.role == resource.data.role)
+      );
+      allow delete: if isAdmin();
+    }
+
     match /attempts/{id} {
-      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
-      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow delete: if isAdmin();
     }
   }
 }

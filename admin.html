@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teacher Admin Portal — Clash Math Attack</title>
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Luckiest+Guy&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+  <!-- Shared Stylesheet -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="coc-theme">
+
+  <header class="coc-header">
+    <div class="header-brand">
+      <i class="fa-solid fa-shield-halved brand-icon"></i>
+      <span>CLASH MATH — TEACHER ADMIN</span>
+    </div>
+
+    <div class="header-right">
+      <a href="index.html" target="_blank" rel="noopener" class="coc-btn coc-btn-admin-nav" style="text-decoration:none;">
+        <i class="fa-solid fa-gamepad"></i> STUDENT GAME
+      </a>
+
+      <div class="user-session-bar hidden" id="admin-session-bar">
+        <div class="user-chip">
+          <span class="user-role-badge admin">ADMIN</span>
+          <span class="user-name-label" id="admin-header-name">Teacher</span>
+        </div>
+        <button type="button" class="coc-btn coc-btn-logout" id="admin-logout-btn">
+          <i class="fa-solid fa-right-from-bracket"></i> LOGOUT
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="game-viewport wide-viewport" id="admin-viewport">
+
+    <!-- Auth Loading -->
+    <section class="auth-loading-card" id="admin-auth-loading">
+      <div class="spinner-ring"></div>
+      <p>Checking Teacher Admin Session...</p>
+    </section>
+
+    <!-- Admin Login Screen (No Public Signup) -->
+    <section class="auth-stage hidden" id="admin-auth-section">
+      <div class="auth-card">
+        <div class="auth-hero">
+          <div class="auth-emblem">🛡️📊</div>
+          <h1 class="auth-title">TEACHER ADMIN PORTAL</h1>
+          <p class="auth-subtitle">Sign in with an authorized teacher account to monitor student performance.</p>
+        </div>
+
+        <div class="auth-error-banner hidden" id="admin-auth-error"></div>
+
+        <form class="auth-form" id="admin-login-form">
+          <div class="form-group">
+            <label for="admin-login-email">Teacher Email</label>
+            <input type="email" id="admin-login-email" placeholder="teacher@school.edu" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label for="admin-login-password">Password</label>
+            <div class="password-wrap">
+              <input type="password" id="admin-login-password" placeholder="Enter your password" autocomplete="current-password" required />
+              <button type="button" class="toggle-pw-btn" data-target="admin-login-password" aria-label="Toggle password visibility">
+                <i class="fa-solid fa-eye"></i>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="coc-btn coc-btn-attack auth-submit-btn" id="admin-login-submit">
+            <i class="fa-solid fa-lock-open"></i> SIGN IN TO ADMIN PANEL
+          </button>
+        </form>
+
+        <p class="form-hint" style="margin-top:14px; text-align:center;">
+          Admin accounts are provisioned via Firebase Console (`admins/{uid}` or `role: "admin"`). Students cannot self-register as admin.
+        </p>
+      </div>
+    </section>
+
+    <!-- Teacher / Admin Command Center -->
+    <section class="admin-dashboard hidden" id="admin-section">
+      <div class="admin-top-bar">
+        <div class="admin-title-wrap">
+          <h2 class="section-title admin-main-title">
+            <i class="fa-solid fa-shield-halved"></i> TEACHER COMMAND CENTER
+          </h2>
+          <div class="admin-live-meta">
+            <span class="live-sync-pill" id="admin-live-status">
+              <span class="live-dot"></span> Live Sync Active
+            </span>
+            <span class="admin-updated-text" id="admin-last-updated">Syncing data...</span>
+          </div>
+        </div>
+        <div class="admin-top-actions">
+          <button type="button" class="coc-btn coc-btn-secondary admin-action-btn" id="admin-refresh-btn">
+            <i class="fa-solid fa-arrows-rotate"></i> REFRESH
+          </button>
+          <button type="button" class="coc-btn coc-btn-success admin-action-btn" id="admin-export-csv-btn">
+            <i class="fa-solid fa-file-csv"></i> EXPORT CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-notice hidden" id="admin-rules-notice"></div>
+
+      <!-- Admin Sub-Navigation Tabs -->
+      <div class="admin-subtabs" id="admin-subtabs">
+        <button type="button" class="admin-subtab-btn active" data-admin-tab="overview">
+          <i class="fa-solid fa-gauge-high"></i> Overview &amp; Live Class
+        </button>
+        <button type="button" class="admin-subtab-btn" data-admin-tab="students">
+          <i class="fa-solid fa-users"></i> Students Roster
+        </button>
+        <button type="button" class="admin-subtab-btn" data-admin-tab="questions">
+          <i class="fa-solid fa-circle-question"></i> Question &amp; Skill Insights
+        </button>
+        <button type="button" class="admin-subtab-btn" data-admin-tab="feed">
+          <i class="fa-solid fa-bolt"></i> Live Attempt Feed
+        </button>
+      </div>
+
+      <!-- Tab 1: Overview & Live Class -->
+      <div class="admin-tab-panel" id="admin-panel-overview">
+        <div class="admin-kpi-grid" id="admin-kpi-grid"></div>
+
+        <div class="admin-two-col">
+          <div class="admin-card">
+            <div class="admin-card-header">
+              <h3><i class="fa-solid fa-satellite-dish"></i> Students Playing Now &amp; Recent Activity</h3>
+              <span class="admin-badge-count" id="admin-active-count">0 active</span>
+            </div>
+            <div class="admin-live-list" id="admin-live-players-list"></div>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card-header">
+              <h3><i class="fa-solid fa-brain"></i> Polya 4-Step Class Mastery</h3>
+            </div>
+            <div class="polya-bars-wrap" id="admin-overview-polya-bars"></div>
+          </div>
+        </div>
+
+        <div class="admin-two-col">
+          <div class="admin-card strength-card">
+            <div class="admin-card-header">
+              <h3><i class="fa-solid fa-trophy"></i> What Students Are Good With</h3>
+            </div>
+            <div id="admin-class-strengths"></div>
+          </div>
+
+          <div class="admin-card struggle-card">
+            <div class="admin-card-header">
+              <h3><i class="fa-solid fa-triangle-exclamation"></i> What Students Struggle With</h3>
+            </div>
+            <div id="admin-class-struggles"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Students Roster -->
+      <div class="admin-tab-panel hidden" id="admin-panel-students">
+        <div class="admin-filter-bar">
+          <div class="filter-input-wrap">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="student-search-input" placeholder="Search student name, username, or section..." />
+          </div>
+          <select id="student-section-filter">
+            <option value="all">All Sections</option>
+          </select>
+          <select id="student-status-filter">
+            <option value="all">All Students</option>
+            <option value="playing">Playing / Online Now</option>
+            <option value="struggling">Needs Help (&lt; 65% Accuracy)</option>
+            <option value="strong">Strong (&ge; 80% Accuracy)</option>
+            <option value="inactive">Not Started Yet</option>
+          </select>
+          <select id="student-sort-select">
+            <option value="lastActive">Sort: Recently Active</option>
+            <option value="accuracyAsc">Sort: Lowest Accuracy First</option>
+            <option value="accuracyDesc">Sort: Highest Accuracy First</option>
+            <option value="starsDesc">Sort: Most Stars</option>
+            <option value="mistakesDesc">Sort: Most Mistakes</option>
+            <option value="nameAsc">Sort: Name (A–Z)</option>
+          </select>
+        </div>
+
+        <div class="admin-table-wrap">
+          <table class="admin-table" id="students-roster-table">
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Status</th>
+                <th>Progress</th>
+                <th>Accuracy</th>
+                <th>Good With</th>
+                <th>Struggles With</th>
+                <th>Avg Time / Hints</th>
+                <th>Report</th>
+              </tr>
+            </thead>
+            <tbody id="students-roster-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3: Question & Skill Insights -->
+      <div class="admin-tab-panel hidden" id="admin-panel-questions">
+        <div class="admin-two-col">
+          <div class="admin-card">
+            <div class="admin-card-header">
+              <h3><i class="fa-solid fa-stairs"></i> Performance by Polya Step</h3>
+            </div>
+            <div id="admin-detailed-polya-bars"></div>
+          </div>
+          <div class="admin-card">
+            <div class="admin-card-header">
+              <h3><i class="fa-solid fa-layer-group"></i> Performance by Mission Difficulty</h3>
+            </div>
+            <div id="admin-mission-breakdown"></div>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <div class="admin-card-header questions-header-row">
+            <h3><i class="fa-solid fa-list-check"></i> Question-by-Question Diagnostics</h3>
+            <div class="question-filters-inline">
+              <select id="question-mission-filter">
+                <option value="all">All Missions</option>
+                <option value="Easy Mission">Easy Mission</option>
+                <option value="Average Mission">Average Mission</option>
+                <option value="Hard Mission">Hard Mission</option>
+                <option value="Bonus Mission">Bonus Mission</option>
+              </select>
+              <select id="question-sort-select">
+                <option value="struggleDesc">Most Struggled First</option>
+                <option value="accuracyDesc">Highest Accuracy First</option>
+                <option value="idAsc">Item Number (1–20)</option>
+                <option value="attemptsDesc">Most Attempted</option>
+              </select>
+            </div>
+          </div>
+          <div class="questions-analytics-list" id="questions-analytics-list"></div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Live Attempt Feed -->
+      <div class="admin-tab-panel hidden" id="admin-panel-feed">
+        <div class="admin-filter-bar">
+          <div class="filter-input-wrap">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="feed-search-input" placeholder="Filter by student name, question, or choice..." />
+          </div>
+          <select id="feed-result-filter">
+            <option value="all">All Attempts</option>
+            <option value="wrong">Wrong Answers Only</option>
+            <option value="correct">Correct Answers Only</option>
+          </select>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Student</th>
+                <th>Question</th>
+                <th>Polya Step</th>
+                <th>Answer Selected</th>
+                <th>Result</th>
+                <th>Speed / Spells</th>
+              </tr>
+            </thead>
+            <tbody id="admin-attempt-feed-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Banner -->
+  <div class="coc-toast hidden" id="coc-toast"></div>
+
+  <!-- Individual Student Performance Report Modal -->
+  <div class="coc-modal-backdrop hidden" id="student-report-modal">
+    <div class="student-report-card" id="student-report-card">
+      <div class="student-report-header">
+        <div>
+          <h2 id="report-student-name">Student Name</h2>
+          <p class="report-student-meta" id="report-student-meta">Section • Email • Status</p>
+        </div>
+        <div class="report-header-actions">
+          <button type="button" class="coc-btn coc-btn-success admin-action-btn" id="report-export-csv-btn">
+            <i class="fa-solid fa-file-csv"></i> EXPORT STUDENT CSV
+          </button>
+          <button type="button" class="coc-btn coc-btn-danger admin-action-btn" id="report-reset-btn">
+            <i class="fa-solid fa-rotate-left"></i> RESET PROGRESS
+          </button>
+          <button type="button" class="report-close-btn" id="report-close-btn" aria-label="Close report">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+      <div class="student-report-body" id="student-report-body"></div>
+    </div>
+  </div>
+
+  <script src="questions.js"></script>
+  <script type="module" src="admin.js"></script>
+</body>
+</html>

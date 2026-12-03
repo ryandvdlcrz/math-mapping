@@ -1,7 +1,24 @@
 // Global State Management
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  updateProfile
+} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  getDoc,
+  updateDoc,
+  addDoc,
+  collection,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
 // Your Firebase configuration object
 const firebaseConfig = {
@@ -13,11 +30,19 @@ const firebaseConfig = {
   appId: "1:137193925130:web:a782c2c92419b30d534df3"
 };
 
-// Initialize Firebase & Firestore database instance
+// Initialize Firebase, Auth & Firestore database instance
 const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
 const db = getFirestore(app);
 
 const STORAGE_KEY = "clashMathVillage_v1";
+
+const STEP_NAME_MAP = {
+  step1: "Understand",
+  step2: "Devise Plan",
+  step3: "Compute",
+  step4: "Look Back"
+};
 
 const BUILDINGS_CONFIG = [
   {
@@ -112,17 +137,441 @@ let toastTimeout = null;
 let stepTransitionTimer = null;
 let isStepTransitioning = false;
 
+// Auth & Student Analytics State
+let currentUser = null;
+let currentUserProfile = null;
+let authChecked = false;
+let pendingSignupProfile = null;
+let syncProgressTimer = null;
+
+let currentSessionId = null;
+let stepStartTimeMs = 0;
+let stepAttemptNumber = 0;
+let studentAnalytics = createEmptyAnalytics();
+
 // Audio Engine Setup
 let synth = null;
 
+function createEmptyAnalytics() {
+  return {
+    totalAttempts: 0,
+    correctAttempts: 0,
+    wrongAttempts: 0,
+    firstTryCorrect: 0,
+    firstTryTotal: 0,
+    totalResponseTimeMs: 0,
+    questionsCompleted: 0,
+    questionsDefeated: 0,
+    missionsCompleted: 0,
+    hintsUsed: 0,
+    freezesUsed: 0,
+    ragesUsed: 0,
+    byStep: {
+      step1: { attempts: 0, correct: 0, wrong: 0, totalTimeMs: 0 },
+      step2: { attempts: 0, correct: 0, wrong: 0, totalTimeMs: 0 },
+      step3: { attempts: 0, correct: 0, wrong: 0, totalTimeMs: 0 },
+      step4: { attempts: 0, correct: 0, wrong: 0, totalTimeMs: 0 }
+    },
+    byMission: {},
+    byQuestion: {}
+  };
+}
+
+function resetLocalGameState() {
+  totalStars = 0;
+  goldCount = 0;
+  elixirCount = 0;
+  gemCount = 0;
+  highestUnlockedBaseIndex = 0;
+  baseBestStars = [0, 0, 0, 0];
+  villageLevels = {
+    townHall: 1,
+    goldMine: 1,
+    elixirCollector: 1,
+    spellFactory: 1
+  };
+  spellInventory = {
+    freeze: 1,
+    rage: 1,
+    hint: 1
+  };
+  studentAnalytics = createEmptyAnalytics();
+  currentHomeTab = "campaign";
+  clearTimeout(stepTransitionTimer);
+  isStepTransitioning = false;
+}
+
+function getUserStorageKey() {
+  return currentUser ? `${STORAGE_KEY}_${currentUser.uid}` : STORAGE_KEY;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-  loadProgress();
   initAudio();
+  bindAuthUI();
+  initAuthListener();
+});
+
+window.addEventListener("beforeunload", () => {
+  if (currentUser && currentUserProfile?.role !== "admin") {
+    try {
+      updateDoc(doc(db, "players", currentUser.uid), {
+        lastActiveAt: new Date().toISOString(),
+        currentActivity: {
+          status: "offline",
+          updatedAt: new Date().toISOString()
+        }
+      });
+    } catch {
+      // Best-effort offline mark
+    }
+  }
+});
+
+/* =========================================================
+   AUTHENTICATION & USER SESSION MANAGEMENT
+   ========================================================= */
+
+function normalizeIdentifierToEmail(rawInput) {
+  const trimmed = (rawInput || "").trim().toLowerCase();
+  if (!trimmed) {
+    throw new Error("Please enter your username or email.");
+  }
+  if (trimmed.includes("@")) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      throw new Error("Please enter a valid email address.");
+    }
+    return { email: trimmed, username: trimmed.split("@")[0] };
+  }
+  if (!/^[a-z0-9._-]{3,32}$/.test(trimmed)) {
+    throw new Error("Username must be 3–32 characters (letters, numbers, ., _, -).");
+  }
+  return { email: `${trimmed}@clashmath.local`, username: trimmed };
+}
+
+function formatAuthError(err) {
+  const code = err?.code || "";
+  if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+    return "Incorrect username/email or password. Please try again.";
+  }
+  if (code === "auth/email-already-in-use") {
+    return "That username or email is already registered. Try logging in instead.";
+  }
+  if (code === "auth/weak-password") {
+    return "Password must be at least 6 characters.";
+  }
+  if (code === "auth/operation-not-allowed") {
+    return "Email/Password sign-in is not enabled in Firebase Authentication Console yet.";
+  }
+  if (code === "auth/too-many-requests") {
+    return "Too many login attempts. Please wait a moment and try again.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "Network error while contacting Firebase. Check your internet connection.";
+  }
+  return err?.message || "Authentication failed. Please try again.";
+}
+
+function showAuthError(message) {
+  const banner = document.getElementById("auth-error-banner");
+  if (!banner) return;
+  if (!message) {
+    banner.textContent = "";
+    banner.classList.add("hidden");
+  } else {
+    banner.textContent = message;
+    banner.classList.remove("hidden");
+  }
+}
+
+function switchAuthTab(tab) {
+  const isSignup = tab === "signup";
+  document.getElementById("auth-tab-login")?.classList.toggle("active", !isSignup);
+  document.getElementById("auth-tab-signup")?.classList.toggle("active", isSignup);
+  document.getElementById("login-form")?.classList.toggle("hidden", isSignup);
+  document.getElementById("signup-form")?.classList.toggle("hidden", !isSignup);
+  showAuthError("");
+}
+
+function bindAuthUI() {
+  document.querySelectorAll(".toggle-pw-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.target);
+      if (!input) return;
+      const isPassword = input.type === "password";
+      input.type = isPassword ? "text" : "password";
+      const icon = btn.querySelector("i");
+      if (icon) {
+        icon.className = isPassword ? "fa-solid fa-eye-slash" : "fa-solid fa-eye";
+      }
+    });
+  });
+
+  const loginForm = document.getElementById("login-form");
+  loginForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAuthError("");
+    const submitBtn = document.getElementById("login-submit-btn");
+    const identifier = document.getElementById("login-identifier")?.value || "";
+    const password = document.getElementById("login-password")?.value || "";
+
+    try {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> LOGGING IN...';
+      const { email } = normalizeIdentifierToEmail(identifier);
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      showAuthError(formatAuthError(err));
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = '<i class="fa-solid fa-swords"></i> LOG IN &amp; ENTER BATTLE';
+    }
+  });
+
+  const signupForm = document.getElementById("signup-form");
+  signupForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAuthError("");
+    const submitBtn = document.getElementById("signup-submit-btn");
+    const name = (document.getElementById("signup-name")?.value || "").trim();
+    const section = (document.getElementById("signup-section")?.value || "").trim();
+    const identifier = document.getElementById("signup-identifier")?.value || "";
+    const password = document.getElementById("signup-password")?.value || "";
+    const confirm = document.getElementById("signup-confirm")?.value || "";
+
+    try {
+      if (name.length < 2) throw new Error("Please enter your full name.");
+      if (password.length < 6) throw new Error("Password must be at least 6 characters.");
+      if (password !== confirm) throw new Error("Passwords do not match.");
+
+      const { email, username } = normalizeIdentifierToEmail(identifier);
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> CREATING ACCOUNT...';
+
+      const nowIso = new Date().toISOString();
+      pendingSignupProfile = {
+        name,
+        username,
+        email,
+        section,
+        role: "student",
+        createdAt: nowIso,
+        lastActiveAt: nowIso,
+        currentActivity: {
+          status: "online",
+          location: "campaign",
+          updatedAt: nowIso
+        },
+        totalStars: 0,
+        goldCount: 0,
+        elixirCount: 0,
+        gemCount: 0,
+        highestUnlockedBaseIndex: 0,
+        baseBestStars: [0, 0, 0, 0],
+        villageLevels: { townHall: 1, goldMine: 1, elixirCollector: 1, spellFactory: 1 },
+        spellInventory: { freeze: 1, rage: 1, hint: 1 },
+        analytics: createEmptyAnalytics()
+      };
+
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(cred.user, { displayName: name });
+
+      const fullProfile = { uid: cred.user.uid, ...pendingSignupProfile };
+      await setDoc(doc(db, "players", cred.user.uid), fullProfile);
+      pendingSignupProfile = null;
+      currentUserProfile = fullProfile;
+      applyProfileToState(fullProfile);
+      renderAuthStateUI();
+      showToast(`⚔️ Welcome to Clash Math Attack, ${name}!`);
+    } catch (err) {
+      pendingSignupProfile = null;
+      showAuthError(formatAuthError(err));
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = '<i class="fa-solid fa-user-plus"></i> CREATE ACCOUNT';
+    }
+  });
+}
+
+function initAuthListener() {
+  onAuthStateChanged(auth, async (user) => {
+    authChecked = true;
+    currentUser = user;
+
+    if (!user) {
+      currentUserProfile = null;
+      resetLocalGameState();
+      renderAuthStateUI();
+      return;
+    }
+
+    try {
+      const playerRef = doc(db, "players", user.uid);
+      const snap = await getDoc(playerRef);
+      if (snap.exists()) {
+        currentUserProfile = { uid: user.uid, ...snap.data() };
+      } else if (pendingSignupProfile) {
+        currentUserProfile = { uid: user.uid, ...pendingSignupProfile };
+        await setDoc(playerRef, currentUserProfile);
+      } else {
+        const adminSnap = await getDoc(doc(db, "admins", user.uid)).catch(() => null);
+        if (adminSnap && adminSnap.exists()) {
+          currentUserProfile = {
+            uid: user.uid,
+            name: adminSnap.data()?.name || user.displayName || "Teacher",
+            email: user.email || "",
+            role: "admin"
+          };
+        } else {
+          const nowIso = new Date().toISOString();
+          currentUserProfile = {
+            uid: user.uid,
+            name: user.displayName || (user.email ? user.email.split("@")[0] : "Warrior"),
+            username: user.email ? user.email.split("@")[0] : user.uid,
+            email: user.email || "",
+            section: "",
+            role: "student",
+            createdAt: nowIso,
+            lastActiveAt: nowIso,
+            currentActivity: { status: "online", location: "campaign", updatedAt: nowIso },
+            totalStars: 0,
+            goldCount: 0,
+            elixirCount: 0,
+            gemCount: 0,
+            highestUnlockedBaseIndex: 0,
+            baseBestStars: [0, 0, 0, 0],
+            villageLevels: { townHall: 1, goldMine: 1, elixirCollector: 1, spellFactory: 1 },
+            spellInventory: { freeze: 1, rage: 1, hint: 1 },
+            analytics: createEmptyAnalytics()
+          };
+          await setDoc(playerRef, currentUserProfile);
+        }
+      }
+
+      applyProfileToState(currentUserProfile);
+      renderAuthStateUI();
+
+      if (currentUserProfile.role !== "admin") {
+        updatePlayerActivity({ status: "online", location: "campaign" });
+      }
+    } catch (err) {
+      console.error("Failed loading player profile:", err);
+      loadProgressFromLocal();
+      currentUserProfile = {
+        uid: user.uid,
+        name: user.displayName || "Warrior",
+        email: user.email || "",
+        role: "student"
+      };
+      renderAuthStateUI();
+      showToast("⚠️ Connected offline — progress cached locally.");
+    }
+  });
+}
+
+function applyProfileToState(profile) {
+  resetLocalGameState();
+  if (!profile) return;
+
+  if (typeof profile.totalStars === "number") totalStars = profile.totalStars;
+  if (typeof profile.goldCount === "number") goldCount = profile.goldCount;
+  if (typeof profile.elixirCount === "number") elixirCount = profile.elixirCount;
+  if (typeof profile.gemCount === "number") gemCount = profile.gemCount;
+  if (typeof profile.highestUnlockedBaseIndex === "number") highestUnlockedBaseIndex = profile.highestUnlockedBaseIndex;
+  if (Array.isArray(profile.baseBestStars) && profile.baseBestStars.length === 4) {
+    baseBestStars = [...profile.baseBestStars];
+  }
+  if (profile.villageLevels) villageLevels = { ...villageLevels, ...profile.villageLevels };
+  if (profile.spellInventory) spellInventory = { ...spellInventory, ...profile.spellInventory };
+  if (profile.analytics && typeof profile.analytics === "object") {
+    const empty = createEmptyAnalytics();
+    studentAnalytics = {
+      ...empty,
+      ...profile.analytics,
+      byStep: { ...empty.byStep },
+      byMission: { ...(profile.analytics.byMission || {}) },
+      byQuestion: { ...(profile.analytics.byQuestion || {}) }
+    };
+    Object.keys(empty.byStep).forEach((k) => {
+      studentAnalytics.byStep[k] = { ...empty.byStep[k], ...(profile.analytics.byStep?.[k] || {}) };
+    });
+  }
+
+  saveLocalCacheOnly();
   updateHeaderUI();
   updateBaseLocksUI();
   renderVillageSection();
   updateBattleSpellBarUI();
-});
+}
+
+function renderAuthStateUI() {
+  const loadingEl = document.getElementById("auth-loading");
+  const authEl = document.getElementById("auth-section");
+  const resourceBarEl = document.getElementById("student-resource-bar");
+  const sessionBarEl = document.getElementById("user-session-bar");
+  const roleBadgeEl = document.getElementById("header-role-badge");
+  const userNameEl = document.getElementById("header-user-name");
+
+  const homeTabsEl = document.getElementById("home-tabs");
+  const mapEl = document.getElementById("map-section");
+  const villageEl = document.getElementById("village-section");
+  const battleEl = document.getElementById("battle-section");
+
+  if (!authChecked) {
+    loadingEl?.classList.remove("hidden");
+    authEl?.classList.add("hidden");
+    return;
+  }
+
+  loadingEl?.classList.add("hidden");
+
+  if (!currentUser || !currentUserProfile) {
+    authEl?.classList.remove("hidden");
+    resourceBarEl?.classList.add("hidden");
+    sessionBarEl?.classList.add("hidden");
+    homeTabsEl?.classList.add("hidden");
+    mapEl?.classList.add("hidden");
+    villageEl?.classList.add("hidden");
+    battleEl?.classList.add("hidden");
+    closeResultModal();
+    return;
+  }
+
+  authEl?.classList.add("hidden");
+  sessionBarEl?.classList.remove("hidden");
+
+  if (roleBadgeEl) {
+    roleBadgeEl.textContent = "STUDENT";
+    roleBadgeEl.classList.remove("admin");
+  }
+  if (userNameEl) {
+    userNameEl.textContent = currentUserProfile.name || currentUserProfile.username || "Warrior";
+  }
+
+  resourceBarEl?.classList.remove("hidden");
+  battleEl?.classList.add("hidden");
+  homeTabsEl?.classList.remove("hidden");
+  switchHomeTab(currentHomeTab);
+}
+
+async function handleLogout() {
+  try {
+    if (currentUser && currentUserProfile?.role !== "admin") {
+      await updateDoc(doc(db, "players", currentUser.uid), {
+        lastActiveAt: new Date().toISOString(),
+        currentActivity: {
+          status: "offline",
+          updatedAt: new Date().toISOString()
+        }
+      }).catch(() => {});
+    }
+    clearTimeout(syncProgressTimer);
+    await signOut(auth);
+    showToast("👋 Logged out safely.");
+  } catch (err) {
+    console.error("Logout failed:", err);
+    showToast("Error logging out.");
+  }
+}
 
 function getMaxSpellCapacity(factoryLevel = villageLevels.spellFactory) {
   return 3 + (factoryLevel - 1) * 2;
@@ -133,7 +582,7 @@ function getSpellBrewCost(baseCost) {
   return Math.max(15, baseCost - discount);
 }
 
-function saveProgress() {
+function saveLocalCacheOnly() {
   try {
     const payload = {
       totalStars,
@@ -143,17 +592,50 @@ function saveProgress() {
       highestUnlockedBaseIndex,
       baseBestStars,
       villageLevels,
-      spellInventory
+      spellInventory,
+      analytics: studentAnalytics
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(getUserStorageKey(), JSON.stringify(payload));
   } catch {
     // Ignore storage errors in restricted environments
   }
 }
 
-function loadProgress() {
+function saveProgress(immediate = false) {
+  saveLocalCacheOnly();
+
+  if (!currentUser || currentUserProfile?.role === "admin") return;
+
+  const syncToCloud = async () => {
+    try {
+      await updateDoc(doc(db, "players", currentUser.uid), {
+        totalStars,
+        goldCount,
+        elixirCount,
+        gemCount,
+        highestUnlockedBaseIndex,
+        baseBestStars,
+        villageLevels,
+        spellInventory,
+        analytics: studentAnalytics,
+        lastActiveAt: new Date().toISOString()
+      });
+    } catch (err) {
+      console.warn("Cloud progress sync deferred:", err?.message || err);
+    }
+  };
+
+  clearTimeout(syncProgressTimer);
+  if (immediate) {
+    syncToCloud();
+  } else {
+    syncProgressTimer = setTimeout(syncToCloud, 350);
+  }
+}
+
+function loadProgressFromLocal() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getUserStorageKey());
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (typeof saved.totalStars === "number") totalStars = saved.totalStars;
@@ -164,9 +646,130 @@ function loadProgress() {
     if (Array.isArray(saved.baseBestStars) && saved.baseBestStars.length === 4) baseBestStars = saved.baseBestStars;
     if (saved.villageLevels) villageLevels = { ...villageLevels, ...saved.villageLevels };
     if (saved.spellInventory) spellInventory = { ...spellInventory, ...saved.spellInventory };
+    if (saved.analytics) studentAnalytics = { ...createEmptyAnalytics(), ...saved.analytics };
   } catch {
     // Ignore malformed saved state
   }
+}
+
+async function updatePlayerActivity(activityObj) {
+  if (!currentUser || currentUserProfile?.role === "admin") return;
+  try {
+    const nowIso = new Date().toISOString();
+    await updateDoc(doc(db, "players", currentUser.uid), {
+      lastActiveAt: nowIso,
+      currentActivity: {
+        ...activityObj,
+        updatedAt: nowIso
+      }
+    });
+  } catch {
+    // Non-blocking activity update
+  }
+}
+
+function ensureQuestionAnalyticsBucket(questionId) {
+  const key = String(questionId);
+  if (!studentAnalytics.byQuestion[key]) {
+    studentAnalytics.byQuestion[key] = {
+      attempts: 0,
+      correct: 0,
+      wrong: 0,
+      completed: 0,
+      defeated: 0,
+      totalTimeMs: 0,
+      hintsUsed: 0,
+      stepMistakes: { step1: 0, step2: 0, step3: 0, step4: 0 },
+      wrongChoices: {}
+    };
+  }
+  return studentAnalytics.byQuestion[key];
+}
+
+function ensureMissionAnalyticsBucket(missionName) {
+  if (!studentAnalytics.byMission[missionName]) {
+    studentAnalytics.byMission[missionName] = {
+      attempts: 0,
+      correct: 0,
+      wrong: 0,
+      completed: 0,
+      defeated: 0
+    };
+  }
+  return studentAnalytics.byMission[missionName];
+}
+
+function recordStepAttempt({
+  questionObj,
+  stepKey,
+  stepTitle,
+  selectedOption,
+  isCorrect,
+  attemptNumberOnStep,
+  responseTimeMs,
+  usedHint,
+  usedFreeze,
+  usedRage
+}) {
+  if (!currentUser || currentUserProfile?.role === "admin") return;
+
+  studentAnalytics.totalAttempts += 1;
+  if (isCorrect) studentAnalytics.correctAttempts += 1;
+  else studentAnalytics.wrongAttempts += 1;
+
+  if (attemptNumberOnStep === 1) {
+    studentAnalytics.firstTryTotal += 1;
+    if (isCorrect) studentAnalytics.firstTryCorrect += 1;
+  }
+  studentAnalytics.totalResponseTimeMs += responseTimeMs;
+
+  if (studentAnalytics.byStep[stepKey]) {
+    studentAnalytics.byStep[stepKey].attempts += 1;
+    if (isCorrect) studentAnalytics.byStep[stepKey].correct += 1;
+    else studentAnalytics.byStep[stepKey].wrong += 1;
+    studentAnalytics.byStep[stepKey].totalTimeMs += responseTimeMs;
+  }
+
+  const mBucket = ensureMissionAnalyticsBucket(questionObj.mission);
+  mBucket.attempts += 1;
+  if (isCorrect) mBucket.correct += 1;
+  else mBucket.wrong += 1;
+
+  const qBucket = ensureQuestionAnalyticsBucket(questionObj.id);
+  qBucket.attempts += 1;
+  if (isCorrect) qBucket.correct += 1;
+  else {
+    qBucket.wrong += 1;
+    if (qBucket.stepMistakes[stepKey] !== undefined) {
+      qBucket.stepMistakes[stepKey] += 1;
+    }
+    if (selectedOption) {
+      qBucket.wrongChoices[selectedOption] = (qBucket.wrongChoices[selectedOption] || 0) + 1;
+    }
+  }
+  qBucket.totalTimeMs += responseTimeMs;
+
+  // Persist individual attempt document for live attempt feed & deep reports
+  addDoc(collection(db, "attempts"), {
+    uid: currentUser.uid,
+    studentName: currentUserProfile.name || currentUserProfile.username || "Student",
+    questionId: questionObj.id,
+    mission: questionObj.mission,
+    stepKey,
+    stepName: STEP_NAME_MAP[stepKey] || stepKey,
+    stepTitle,
+    selectedOption,
+    isCorrect,
+    attemptNumberOnStep,
+    responseTimeMs,
+    usedHint: Boolean(usedHint),
+    usedFreeze: Boolean(usedFreeze),
+    usedRage: Boolean(usedRage),
+    sessionId: currentSessionId || "",
+    createdAt: serverTimestamp()
+  }).catch((err) => {
+    console.warn("Attempt log write skipped:", err?.message || err);
+  });
 }
 
 function initAudio() {
@@ -259,6 +862,7 @@ function switchHomeTab(tab) {
     tabCampaign.classList.add("active");
     updateBaseLocksUI();
   }
+  updatePlayerActivity({ status: "online", location: currentHomeTab });
 }
 
 /* =========================================================
@@ -552,6 +1156,7 @@ async function selectMission(missionName, baseIndex) {
   comboStreak = 0;
   missionMistakes = 0;
   missionLoot = { gold: 0, elixir: 0, gems: 0 };
+  currentSessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
   document.getElementById("home-tabs").classList.add("hidden");
   document.getElementById("map-section").classList.add("hidden");
@@ -722,6 +1327,9 @@ async function castBattleSpell(spellId) {
     if (activeBattleEffects.freeze) return;
     spellInventory.freeze -= 1;
     activeBattleEffects.freeze = true;
+    if (currentUser && currentUserProfile?.role !== "admin") {
+      studentAnalytics.freezesUsed += 1;
+    }
     playSound("spell");
     syncBattleSpellAuras();
     showToast("❄️ Freeze active! Enemy tower can't hit you on your next mistake.");
@@ -729,6 +1337,9 @@ async function castBattleSpell(spellId) {
     if (activeBattleEffects.rage) return;
     spellInventory.rage -= 1;
     activeBattleEffects.rage = true;
+    if (currentUser && currentUserProfile?.role !== "admin") {
+      studentAnalytics.ragesUsed += 1;
+    }
     playSound("spell");
     syncBattleSpellAuras();
     showToast("⚡ Rage active! Your next correct step earns 2x Gold & Elixir!");
@@ -750,6 +1361,13 @@ async function castBattleSpell(spellId) {
 
     spellInventory.hint -= 1;
     activeBattleEffects.usedHintThisStep = true;
+    if (currentUser && currentUserProfile?.role !== "admin") {
+      studentAnalytics.hintsUsed += 1;
+      const activeQ = missionQuestions[currentMissionQuestionIndex];
+      if (activeQ) {
+        ensureQuestionAnalyticsBucket(activeQ.id).hintsUsed += 1;
+      }
+    }
     const eliminateCount = Math.min(wrongBtns.length - 1, Math.max(1, Math.floor((wrongBtns.length + 1) / 2)));
     wrongBtns.slice(0, eliminateCount).forEach((btn) => {
       btn.disabled = true;
@@ -779,6 +1397,7 @@ function getShuffledOptions(options) {
     const cleanText = opt.label.replace(/^[A-Za-z]\.\s*/, "");
     return {
       ...opt,
+      cleanText,
       displayLabel: `${letters[idx] || idx + 1}. ${cleanText}`
     };
   });
@@ -790,6 +1409,8 @@ function renderSingleStep(questionObj) {
   container.innerHTML = "";
   isStepTransitioning = false;
   activeBattleEffects.usedHintThisStep = false;
+  stepStartTimeMs = Date.now();
+  stepAttemptNumber = 0;
 
   const stepsKeys = ["step1", "step2", "step3", "step4"];
   const key = stepsKeys[activeStepIndex - 1];
@@ -797,6 +1418,12 @@ function renderSingleStep(questionObj) {
   if (!stepData) return;
 
   updateArenaStepVisuals();
+  updatePlayerActivity({
+    status: "playing",
+    mission: questionObj.mission || currentMission,
+    questionId: questionObj.id,
+    step: activeStepIndex
+  });
 
   const stepCard = document.createElement("div");
   stepCard.className = "polya-step-card single-step-card";
@@ -822,6 +1449,7 @@ function renderSingleStep(questionObj) {
     const btn = document.createElement("button");
     btn.className = "option-btn";
     btn.dataset.correct = opt.correct ? "true" : "false";
+    btn.dataset.rawLabel = opt.cleanText;
     btn.textContent = opt.displayLabel;
     btn.addEventListener("click", (e) => checkAnswer(btn, opt.correct, e));
     optionsList.appendChild(btn);
@@ -948,6 +1576,33 @@ function checkAnswer(buttonEl, isCorrect, event) {
 
   const targetCard = document.getElementById("target-card");
 
+  const activeQuestion = missionQuestions[currentMissionQuestionIndex];
+  const stepsKeys = ["step1", "step2", "step3", "step4"];
+  const activeStepKey = stepsKeys[activeStepIndex - 1] || "step1";
+  const activeStepTitle = activeQuestion?.steps?.[activeStepKey]?.title || activeStepKey;
+  const selectedText = buttonEl.dataset.rawLabel || buttonEl.textContent.replace(/^[A-Za-z]\.\s*/, "");
+
+  stepAttemptNumber += 1;
+  const responseTimeMs = Math.max(150, Date.now() - (stepStartTimeMs || Date.now()));
+  if (!isCorrect) {
+    stepStartTimeMs = Date.now();
+  }
+
+  if (activeQuestion) {
+    recordStepAttempt({
+      questionObj: activeQuestion,
+      stepKey: activeStepKey,
+      stepTitle: activeStepTitle,
+      selectedOption: selectedText,
+      isCorrect,
+      attemptNumberOnStep: stepAttemptNumber,
+      responseTimeMs,
+      usedHint: activeBattleEffects.usedHintThisStep,
+      usedFreeze: !isCorrect && activeBattleEffects.freeze,
+      usedRage: isCorrect && activeBattleEffects.rage
+    });
+  }
+
   if (isCorrect) {
     buttonEl.classList.add("correct");
     comboStreak += 1;
@@ -1014,8 +1669,13 @@ function checkAnswer(buttonEl, isCorrect, event) {
 
       gemCount += 2;
       missionLoot.gems += 2;
+      if (currentUser && currentUserProfile?.role !== "admin" && activeQuestion) {
+        studentAnalytics.questionsCompleted += 1;
+        ensureMissionAnalyticsBucket(activeQuestion.mission).completed += 1;
+        ensureQuestionAnalyticsBucket(activeQuestion.id).completed += 1;
+      }
       updateHeaderUI();
-      saveProgress();
+      saveProgress(true);
 
       const isLastQuestion = currentMissionQuestionIndex === missionQuestions.length - 1;
       const nextBtn = document.getElementById("next-btn");
@@ -1039,6 +1699,7 @@ function checkAnswer(buttonEl, isCorrect, event) {
       activeBattleEffects.freeze = false;
       syncBattleSpellAuras();
       updateBattleSpellBarUI();
+      saveProgress();
       const fxLayer = document.getElementById("arena-fx-layer");
       if (fxLayer) {
         const shieldTxt = document.createElement("div");
@@ -1070,11 +1731,18 @@ function checkAnswer(buttonEl, isCorrect, event) {
     updateBattleSpellBarUI();
 
     if (troopsRemaining === 0) {
+      if (currentUser && currentUserProfile?.role !== "admin" && activeQuestion) {
+        studentAnalytics.questionsDefeated += 1;
+        ensureMissionAnalyticsBucket(activeQuestion.mission).defeated += 1;
+        ensureQuestionAnalyticsBucket(activeQuestion.id).defeated += 1;
+      }
+      saveProgress(true);
       setTimeout(() => {
         playSound("defeat");
         showDefeatModal();
       }, 750);
     } else {
+      saveProgress();
       setTimeout(() => {
         buttons.forEach(btn => {
           if (!btn.classList.contains("incorrect") && !btn.classList.contains("hint-eliminated")) {
@@ -1245,6 +1913,10 @@ function nextProblem() {
       highestUnlockedBaseIndex = currentMissionBaseIndex + 1;
       unlockedNewBase = true;
     }
+    if (currentUser && currentUserProfile?.role !== "admin") {
+      studentAnalytics.missionsCompleted += 1;
+      saveProgress(true);
+    }
     showVictoryModal(unlockedNewBase);
   }
 }
@@ -1254,3 +1926,5 @@ window.castBattleSpell = castBattleSpell;
 window.selectMission = selectMission;
 window.returnToMap = returnToMap;
 window.nextProblem = nextProblem;
+window.switchAuthTab = switchAuthTab;
+window.handleLogout = handleLogout;
